@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Feedback, FilterType } from "@/lib/types";
@@ -11,16 +11,22 @@ import EmptyState from "@/components/EmptyState";
 
 export default function AdminDashboard() {
   const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>("all");
   const [toast, setToast] = useState<{ text: string; type: "success" | "error" } | null>(null);
-  const supabase = createClient();
 
-  function showToast(text: string, type: "success" | "error") {
+  const showToast = useCallback((text: string, type: "success" | "error") => {
     setToast({ text, type });
     setTimeout(() => setToast(null), 3000);
-  }
+  }, []);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) router.replace("/admin/login");
+    });
+  }, [supabase, router]);
 
   const fetchFeedback = useCallback(async () => {
     const { data, error } = await supabase
@@ -30,7 +36,7 @@ export default function AdminDashboard() {
     if (error) { showToast("Failed to load feedback", "error"); return; }
     setFeedback(data || []);
     setLoading(false);
-  }, [supabase]);
+  }, [supabase, showToast]);
 
   useEffect(() => {
     fetchFeedback();
@@ -52,25 +58,25 @@ export default function AdminDashboard() {
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [fetchFeedback, supabase]);
+  }, [fetchFeedback, supabase, showToast]);
 
-  async function handleToggleReviewed(id: string, current: boolean) {
+  const handleToggleReviewed = useCallback(async (id: string, current: boolean) => {
     const { error } = await supabase.from("feedback").update({ is_reviewed: !current }).eq("id", id);
     if (error) { showToast("Update failed", "error"); return; }
     showToast(current ? "Marked as unreviewed" : "Marked as reviewed ✓", "success");
-  }
+  }, [supabase, showToast]);
 
-  async function handleDelete(id: string) {
+  const handleDelete = useCallback(async (id: string) => {
     const { error } = await supabase.from("feedback").delete().eq("id", id);
     if (error) { showToast("Delete failed", "error"); return; }
     showToast("Deleted", "success");
-  }
+  }, [supabase, showToast]);
 
-  async function handleLogout() {
+  const handleLogout = useCallback(async () => {
     await supabase.auth.signOut();
     router.push("/admin/login");
     router.refresh();
-  }
+  }, [supabase, router]);
 
   const filtered = feedback.filter((item) => {
     if (filter === "reviewed") return item.is_reviewed;
